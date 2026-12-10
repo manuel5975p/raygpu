@@ -41,6 +41,15 @@ float calculateScrollScale(int deltaMode) {
 #endif
 void setupGLFWCallbacks(GLFWwindow* window);
 
+static float GetWindowPixelRatio_GLFW(GLFWwindow* window){
+    int framebufferWidth = 0, framebufferHeight = 0;
+    int windowWidth = 0, windowHeight = 0;
+    glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+    glfwGetWindowSize(window, &windowWidth, &windowHeight);
+    if (windowWidth <= 0 || windowHeight <= 0) return 1.0f;
+    return (float)framebufferWidth / (float)windowWidth;
+}
+
 void ResizeCallback_GLFW(GLFWwindow* window, int width, int height){
 
     TRACELOG(LOG_INFO, "GLFW's ResizeCallback called with %d x %d", width, height);
@@ -53,12 +62,14 @@ void ResizeCallback_GLFW(GLFWwindow* window, int width, int height){
         rgwindow->input_state.windowResizedThisFrame = true;
         //emscripten_set_canvas_element_size("#canvas", width, height);
         //#ifndef __EMSCRIPTEN__
-        printf("Scale factor: %f\n", rgwindow->scaleFactor);
-        ResizeSurface(&rgwindow->surface, (int)(width * rgwindow->scaleFactor), (int)(height * rgwindow->scaleFactor));
+        float pixelRatio = GetWindowPixelRatio_GLFW(window);
+        rgwindow->scaleFactor = pixelRatio;
+        TRACELOG(LOG_DEBUG, "GLFW pixel ratio: %f", pixelRatio);
+        ResizeSurface(&rgwindow->surface, (int)(width * pixelRatio), (int)(height * pixelRatio));
         if((void*)window == (void*)g_renderstate.window){
             g_renderstate.mainWindowRenderTarget = rgwindow->surface.renderTarget;
         }
-        Matrix newcamera = ScreenMatrix((int)(width * rgwindow->scaleFactor), (int)(height * rgwindow->scaleFactor));
+        Matrix newcamera = ScreenMatrix((int)(width * pixelRatio), (int)(height * pixelRatio));
         g_renderstate.minimized = false;
         //#endif
     }
@@ -108,7 +119,7 @@ void cpcallback(GLFWwindow* window, double x, double y){
     RGWindowImpl* associatedWindow = CreatedWindowMap_get(&g_renderstate.createdSubwindows, window);
     //fprintf(stderr, "GLFWwindow is %p\n", window);
     assert(associatedWindow);
-    #if defined(__EMSCRIPTEN__) || defined(_WIN32)
+    #if defined(__EMSCRIPTEN__)
     associatedWindow->input_state.mousePos = CLITERAL(Vector2){(float)x, (float)y};
     #else
     associatedWindow->input_state.mousePos = CLITERAL(Vector2){(float)(x * associatedWindow->scaleFactor), (float)(y * associatedWindow->scaleFactor)};
@@ -423,9 +434,7 @@ WGPUSurface CreateSurfaceForWindow_GLFW(void* windowHandle){
     #else
     WGPUSurface wsurfaceHandle = glfwCreateWindowWGPUSurface((WGPUInstance)GetInstance(), (GLFWwindow*)windowHandle);
     TRACELOG(LOG_INFO, "Created WGPUSurface for GLFW window: %lu", (uint64_t)wsurfaceHandle);
-    float xscale, yscale;
-    glfwGetWindowContentScale((GLFWwindow*)windowHandle, &xscale, &yscale);
-    CreatedWindowMap_get(&g_renderstate.createdSubwindows, windowHandle)->scaleFactor = xscale;
+    CreatedWindowMap_get(&g_renderstate.createdSubwindows, windowHandle)->scaleFactor = GetWindowPixelRatio_GLFW((GLFWwindow*)windowHandle);
 
     return wsurfaceHandle;
     #endif
@@ -484,8 +493,7 @@ SubWindow InitWindow_GLFW(int width, int height, const char* title){
     CreatedWindowMap_get(&g_renderstate.createdSubwindows,ret->handle)->input_state.windowFocused = true;
     setupGLFWCallbacks((GLFWwindow*)ret->handle);
     #ifndef __EMSCRIPTEN__
-    float xscale, yscale;
-    glfwGetWindowContentScale(window, &xscale, &yscale);
+    float pixelRatio = GetWindowPixelRatio_GLFW((GLFWwindow*)window);
 
     const char* platform = NULL;
     switch(glfwGetPlatform()){
@@ -504,8 +512,8 @@ SubWindow InitWindow_GLFW(int width, int height, const char* title){
         default:
         platform = "? unknown platform ?";
     }
-    ret->scaleFactor = xscale;
-    TRACELOG(LOG_DEBUG, "Setting scale %f for glfw window on platform %s\n", xscale, platform);
+    ret->scaleFactor = pixelRatio;
+    TRACELOG(LOG_DEBUG, "Setting scale %f for glfw window on platform %s\n", pixelRatio, platform);
     #else
     if(g_renderstate.windowFlags & FLAG_WINDOW_RESIZE_TO_BROWSER_EXTENT){
         int w = EM_ASM_INT({ return window.innerWidth; });
@@ -528,13 +536,13 @@ SubWindow OpenSubWindow_GLFW_NoSurface(int width, int height, const char* title)
         CreatedWindowMap_get(&g_renderstate.createdSubwindows,ret->handle)->input_state = CLITERAL(window_input_state){0};
         setupGLFWCallbacks((GLFWwindow*)ret->handle);
     #endif
-    float xscale, yscale;
+    float pixelRatio;
     int ret_width, ret_height;
-    glfwGetWindowContentScale(ret->handle, &xscale, &yscale);
+    pixelRatio = GetWindowPixelRatio_GLFW((GLFWwindow*)ret->handle);
     glfwGetWindowSize(ret->handle, &ret_width, &ret_height);
     ret->width = ret_width;
     ret->height = ret_height;
-    ret->scaleFactor = xscale;
+    ret->scaleFactor = pixelRatio;
     return ret;
 }
 void CloseSubWindow_GLFW(SubWindow subWindow){
