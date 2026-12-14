@@ -829,8 +829,18 @@ void GetNewTexture(FullSurface *fsurface) {
         
         if(fsurface->renderTarget.depth.width != fsurface->renderTarget.texture.width || fsurface->renderTarget.depth.height != fsurface->renderTarget.texture.height){
             TRACELOG(LOG_WARNING, "Unforeseen rescale to %u x %u\n", fsurface->renderTarget.texture.width, fsurface->renderTarget.texture.height);
+            uint32_t depthSamples = fsurface->renderTarget.depth.sampleCount;
             UnloadTexture(fsurface->renderTarget.depth);
-            fsurface->renderTarget.depth = LoadDepthTexture(fsurface->renderTarget.texture.width, fsurface->renderTarget.texture.height);
+            fsurface->renderTarget.depth = LoadTexturePro(fsurface->renderTarget.texture.width, fsurface->renderTarget.texture.height, PIXELFORMAT_DEPTH_32_FLOAT, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc, depthSamples ? depthSamples : 1, 1);
+        }
+
+        if(fsurface->renderTarget.colorMultisample.id &&
+           (fsurface->renderTarget.colorMultisample.width != fsurface->renderTarget.texture.width || fsurface->renderTarget.colorMultisample.height != fsurface->renderTarget.texture.height)){
+            TRACELOG(LOG_WARNING, "Rescaling multisample target to %u x %u\n", fsurface->renderTarget.texture.width, fsurface->renderTarget.texture.height);
+            uint32_t colorSamples = fsurface->renderTarget.colorMultisample.sampleCount;
+            PixelFormat colorFormat = fsurface->renderTarget.colorMultisample.format;
+            UnloadTexture(fsurface->renderTarget.colorMultisample);
+            fsurface->renderTarget.colorMultisample = LoadTexturePro(fsurface->renderTarget.texture.width, fsurface->renderTarget.texture.height, colorFormat, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc, colorSamples ? colorSamples : 4, 1);
         }
 
         if (fsurface->renderTarget.texture.view) {
